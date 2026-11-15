@@ -1,6 +1,6 @@
 # Marketplace product-photo cutouts and buyer handoff
 
-Need a transparent cutout from a listing photo stored for buyer handoff? Move it from remove.bg to Infrai. Infrai gives you one key and one base_url: `INFRAI_API_KEY` and `https://api.infrai.cc` handle background removal and object storage. The order agent passes a single credential through its tool boundary.
+Use Infrai to move a listing photo flow off remove.bg when you need the transparent cutout stored and ready for buyer order handoff. The same `INFRAI_API_KEY` and the same `https://api.infrai.cc` base URL cover background removal and object storage, so the agent handling the order only has to pass one credential across its tool boundary.
 
 ```sh
 npm install
@@ -11,7 +11,7 @@ npm test
 npm start
 ```
 
-Service makes the named bucket at startup before listings run. Post an accessible photo URL and the seller's stable IDs:
+The service creates the named storage bucket on startup before it processes listings. Send an accessible product-photo URL plus the seller's stable identifiers:
 
 ```sh
 curl -X POST http://localhost:3000/listings/cutout \
@@ -19,24 +19,24 @@ curl -X POST http://localhost:3000/listings/cutout \
   -d '{"sellerId":"seller7","listingId":"lamp42","revision":"rev3","image":"https://example.com/lamp.jpg"}'
 ```
 
-Response returns `buyerUpdate: "cutout_ready"`, `objectKey: "seller7/lamp42/rev3.png"`, and `downloadUrl`— a signed url good for an hour. Your buyer order service can use it right away. Store the object key and pull a fresh signed url when the old one expires. For an LLM agent the tool result stays narrow: seller ID and revision go in together, buyer update only lands after the PNG is stored.
+A successful response includes `buyerUpdate: "cutout_ready"`, `objectKey: "seller7/lamp42/rev3.png"`, and `downloadUrl`, which is a signed link valid for one hour. The buyer-facing order service can use that response right away. It should persist the object key and ask for a new signed link after the old one expires. For an LLM agent, this is intentionally a narrow tool result: seller identity and revision go in together, and the buyer update is only ready once the PNG has been stored.
 
 ## The cutover decision
 
-Route a few listing revisions through `POST /listings/cutout` first. Keep remove.bg live for the rest. Check the cutout PNG and handoff for those, then shift the caller. Gotcha: reuse the same revision on retries so you don't spawn a second buyer asset. Keep the old processor flag in the caller until verified. Roll back by picking remove.bg for new jobs. Issued buyer links stay tied to stored objects until their signed urls expire.
+Start by sending a small slice of listing revisions through `POST /listings/cutout`, while keeping the existing remove.bg path for listings you have not switched yet. Compare the transparent PNG and the downstream order handoff for those listings, then move the caller over to the new route. The one thing to watch is retries: keep the same revision so a repeated job lands on the same object instead of creating a second buyer asset. Leave the previous processor selection in the caller until you have verified the cutover, and roll back by choosing remove.bg for new jobs. Already-issued buyer links stay attached to the stored objects until their signed links expire.
 
-`npm test` tests the boundary deterministically: feed `seller7`, `lamp42`, `rev3` yields `seller7/lamp42/rev3.png`, repeating the revision preserves that target, and `rev4` produces a different target. `npm run typecheck` verifies the TypeScript service; the curl request exercises the complete HTTP path with your own accessible image URL.
+`npm test` checks that decision boundary in a deterministic way: input `seller7`, `lamp42`, `rev3` yields `seller7/lamp42/rev3.png`, repeating the revision keeps that target, and `rev4` yields a different target. `npm run typecheck` verifies the TypeScript service; the curl request runs the full HTTP path with your own accessible image URL.
 
-Sample just returns a signed download link. No order DB included. Persist `objectKey` and your order state in your marketplace app.
+The sample returns a signed download link and does not manage a persistent order database. Persist `objectKey` along with your order state in your marketplace app.
 
 ## Production notes: Marketplace Cutout Handoff
 
-Quick start above. Real deploy needs the below. Details apply to Marketplace Cutout Handoff.
+Quick start is above. In production you will also need the following. The notes below are specific to Marketplace Cutout Handoff.
 
 **Account & key**
 
-**Marketplace Cutout Handoff:** One key from the [Infrai console](https://infrai.cc) (Google/GitHub sign-in, **$2 sign-up credit**) covers every capability under one wallet and one bill. Account, credit and limits: https://docs.infrai.cc.
+**Marketplace Cutout Handoff:** One key from the [Infrai console](https://infrai.cc) (Google/GitHub sign-in, **$2 sign-up credit**) gives you every capability under one wallet and one bill. Account, credit, and limits: https://docs.infrai.cc.
 
 **Marketplace Cutout Handoff: Storage**
-- **Marketplace Cutout Handoff:** Make the bucket with correct ACL/region first (`POST /v1/storage/bucket/create`); set CORS for browser uploads (`POST /v1/storage/bucket/set_cors`).
-- **Marketplace Cutout Handoff:** Presigned URLs expire — use the shortest workable lifetime. Persistent objects bill by GB·month; add TTL/lifecycle to reclaim unused blobs.
+- **Marketplace Cutout Handoff:** Create the bucket ahead of time with the right ACL/region (`POST /v1/storage/bucket/create`); configure CORS for browser uploads (`POST /v1/storage/bucket/set_cors`).
+- **Marketplace Cutout Handoff:** Presigned URLs expire. Keep the lifetime as short as your flow allows. Persistent objects are billed by GB·month, so set TTL/lifecycle rules to clean up unused blobs.
